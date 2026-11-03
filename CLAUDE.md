@@ -6,8 +6,8 @@ the Asciiverse catalog: true colour, views from his own ASCII matching up
 to half blocks, sextants, octants and real pixels, a square cube on any
 font, resizing. Started 2026-11-03. What changed and why is in PATCHES.md.
 
-Our own 3x3 cube game, **Quarter Turn** (from orhun's Ratty example, Rust
-and Ratatui, a speedcubing game), is a separate title in `../quarter-turn/`.
+Our own 3x3 cube game, **Ratty's Cube** (from orhun's Ratty example, Rust
+and Ratatui, a speedcubing game), is a separate title in `../rattys-cube/`.
 
 ## Name
 
@@ -64,5 +64,5 @@ newer; only the patched static build runs there.
 - Preview cast and catalog manifest; `old`/`new` per the banner rule
   (2019, so neither).
 - Possible later: mouse (drag to turn the cube), a "solved" moment, the
-  timer. Keep it his program; Quarter Turn is the full speedcubing
+  timer. Keep it his program; Ratty's Cube is the full speedcubing
   title.
