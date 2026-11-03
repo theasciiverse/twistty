@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <time.h>
 #include <limits.h>
+#include <sys/stat.h>
 #include <notcurses/notcurses.h>
 #include "palette.h"
 #include "CAM-curses-ascii-matcher/CAM.h"
@@ -679,6 +680,44 @@ unsigned char read_rubiks_cube(FILE *fp){
 	return 0;
 }
 
+//mkdir -p
+static void make_dirs(char *path){
+	char *p;
+
+	for(p = path + 1; *p; p++){
+		if(*p == '/'){
+			*p = '\0';
+			mkdir(path, 0755);
+			*p = '/';
+		}
+	}
+	mkdir(path, 0755);
+}
+
+//Where a save named in the menu goes: a bare name lands in
+//$XDG_DATA_HOME/twistty (~/.local/share/twistty), so saves do not end up in
+//whatever folder the game was started from; a name with a slash is a path
+static void save_path(const char *name, char *out, size_t size){
+	const char *base = getenv("XDG_DATA_HOME");
+	const char *home = getenv("HOME");
+	char dir[4096];
+
+	if(strchr(name, '/')){
+		snprintf(out, size, "%s", name);
+		return;
+	}
+	if(base && *base){
+		snprintf(dir, sizeof(dir), "%s/twistty", base);
+	} else if(home && *home){
+		snprintf(dir, sizeof(dir), "%s/.local/share/twistty", home);
+	} else {
+		snprintf(out, size, "%s", name);
+		return;
+	}
+	make_dirs(dir);
+	snprintf(out, size, "%s/%s", dir, name);
+}
+
 unsigned char open_menu(){
 	menu main_menu;
 	menu unable_menu;
@@ -686,6 +725,7 @@ unsigned char open_menu(){
 	char *menu_items[5] = {"Resume", "Scramble", "Save", "Load", "Exit"};
 	char *ok_item = "Ok";
 	char input_buffer[32];
+	char path[4200];
 	unsigned int seed;
 	FILE *fp;
 
@@ -731,7 +771,8 @@ unsigned char open_menu(){
 			if(seed_entry.cancelled || !input_buffer[0]){
 				return 0;
 			}
-			fp = fopen(input_buffer, "wb");
+			save_path(input_buffer, path, sizeof(path));
+			fp = fopen(path, "wb");
 			if(!fp){
 				main_menu = create_menu("Error saving file", &ok_item, 1, 1, 2);
 				do_menu(&main_menu);
@@ -746,7 +787,7 @@ unsigned char open_menu(){
 				return 0;
 			}
 			fclose(fp);
-			log_line("saved %s", input_buffer);
+			log_line("saved %s", path);
 			return 0;
 		case 3:
 			free_menu(main_menu);
@@ -762,7 +803,8 @@ unsigned char open_menu(){
 			if(seed_entry.cancelled || !input_buffer[0]){
 				return 0;
 			}
-			fp = fopen(input_buffer, "rb");
+			save_path(input_buffer, path, sizeof(path));
+			fp = fopen(path, "rb");
 			if(!fp){
 				main_menu = create_menu("Error loading file", &ok_item, 1, 1, 2);
 				do_menu(&main_menu);
@@ -779,7 +821,7 @@ unsigned char open_menu(){
 				return 0;
 			}
 			fclose(fp);
-			log_line("loaded %s", input_buffer);
+			log_line("loaded %s", path);
 			return 0;
 		case 4:
 			free_menu(main_menu);

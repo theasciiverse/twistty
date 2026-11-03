@@ -57,6 +57,9 @@ In the catalog it is **Twistty** (binary `twistty`).
 
 ## Small fixes and additions
 
+- Saves go to `$XDG_DATA_HOME/twistty` (`~/.local/share/twistty`) when the
+  name is a bare name, instead of whatever folder the game was started
+  from (under av, its install folder); a name with a slash is still a path.
 - Esc opens the menu as M does; in the menu Esc resumes, in a prompt it
   cancels. An empty save or load name does nothing.
 - The error boxes for saving and loading offered "Resume" under the error;
