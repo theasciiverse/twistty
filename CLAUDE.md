@@ -55,14 +55,24 @@ newer; only the patched static build runs there.
 - Checked 2026-11-03: every view draws (pixel in Ghostty), turns, scramble
   (30 turns), save, load, menu, Esc, resize both ways, inside tmux.
 
-## Open
+## Release
 
-- Release workflow (glibc Linux in ubuntu:22.04 like cursed-platformer;
-  macOS; Windows is a question for notcurses), with the licence texts of
-  what is linked in (notcurses Apache-2.0, libunistring LGPL-3.0+ or
-  GPL-2.0+, libdeflate MIT, ncurses X11-style).
-- Preview cast and catalog manifest; `old`/`new` per the banner rule
-  (2019, so neither).
-- Possible later: mouse (drag to turn the cube), a "solved" moment, the
-  timer. Keep it his program; Ratty's Cube is the full speedcubing
-  title.
+- Tag `v1.2-av.1`. `.github/workflows/release.yml`: glibc Linux x86_64 and
+  ARM64 in ubuntu:22.04 (`asciiverse/build.sh`, then `asciiverse/stage.sh`),
+  archives `twistty-<target>.tar.gz` with `licenses/` (CAM, notcurses,
+  libunistring, libdeflate, ncurses), SHA256SUMS, .deb/.rpm/Arch by nfpm
+  (`asciiverse/nfpm.yaml`). Built and checked locally in ubuntu:22.04
+  2026-11-03: needs only libc, libm and libgcc_s, glibc 2.34 at most.
+- No macOS or Windows build yet: notcurses there needs ncurses 6 from
+  Homebrew (macOS) or MSYS2 (Windows), not tried, and no machine here to
+  play them on.
+- Preview `asciiverse/twistty.cast` by `asciiverse/record-preview.sh`
+  (castrec, 31 s); still at 10 s, mid-scramble.
+- In `hub/catalog` (`twistty.toml`, `twistty.md`), local Linux build in the
+  website's dev-releases, installed and played through `av` (saves in
+  `~/.local/share/twistty`).
+
+## Possible later
+
+- Mouse (drag to turn the cube), a "solved" moment, the timer. Keep it his
+  program; Ratty's Cube is the full speedcubing title.
