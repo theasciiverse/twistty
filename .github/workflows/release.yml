@@ -1,3 +1,4 @@
+# Asciiverse release workflow (tag v* or run by hand with a tag)
 # Builds Twistty for the Asciiverse catalog and as system packages.
 #
 # For av: one archive per target, named twistty-<target>.tar.gz, plus a
