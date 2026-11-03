@@ -2,10 +2,12 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
-#include <curses.h>
+#include <stdarg.h>
+#include <stdint.h>
 #include <time.h>
 #include <limits.h>
-#include <signal.h>
+#include <notcurses/notcurses.h>
+#include "palette.h"
 #include "CAM-curses-ascii-matcher/CAM.h"
 #include "menu.h"
 #include "3d.h"
@@ -18,7 +20,14 @@
 
 #endif
 
-struct sigaction curses_old_action;
+#define VERSION "1.2-av.1"
+
+static void log_line(const char *format, ...);
+
+struct notcurses *nc;
+struct ncplane *cube_plane;
+unsigned int term_rows;
+unsigned int term_cols;
 unsigned int z_buffer_cols;
 unsigned int z_buffer_lines;
 
@@ -26,6 +35,9 @@ CAM_screen *screen;
 double **z_buffer;
 double normal_constant;
 double fov_constant;
+//How much taller a pixel of the screen is than it is wide, inverted: screen
+//y is scaled by this so the cube comes out square on any terminal font
+double y_scale = 1;
 vec3 normal;
 rubiks_cube r_cube;
 unsigned int scramble_moves_left = 0;
@@ -176,15 +188,16 @@ unsigned char create_z_buffer(){
 	unsigned int i;
 	unsigned int j;
 
-	z_buffer_cols = COLS;
-	z_buffer_lines = LINES;
+	//One depth per pixel of the screen being drawn into
+	z_buffer_cols = screen->width;
+	z_buffer_lines = screen->height;
 
-	z_buffer = malloc(sizeof(double *)*(z_buffer_cols - 1)*8);
+	z_buffer = malloc(sizeof(double *)*z_buffer_cols);
 	if(!z_buffer){
 		return 1;
 	}
-	for(i = 0; i < (z_buffer_cols - 1)*8; i++){
-		z_buffer[i] = malloc(sizeof(double)*z_buffer_lines*13);
+	for(i = 0; i < z_buffer_cols; i++){
+		z_buffer[i] = malloc(sizeof(double)*z_buffer_lines);
 		if(!z_buffer[i]){
 			for(j = 0; j < i; j++){
 				free(z_buffer[j]);
@@ -192,7 +205,7 @@ unsigned char create_z_buffer(){
 			free(z_buffer);
 			return 1;
 		}
-		for(j = 0; j < z_buffer_lines*13; j++){
+		for(j = 0; j < z_buffer_lines; j++){
 			z_buffer[i][j] = INFINITY;
 		}
 	}
@@ -204,8 +217,8 @@ void clear_z_buffer(){
 	unsigned int i;
 	unsigned int j;
 
-	for(i = 0; i < (z_buffer_cols - 1)*8; i++){
-		for(j = 0; j < z_buffer_lines*13; j++){
+	for(i = 0; i < z_buffer_cols; i++){
+		for(j = 0; j < z_buffer_lines; j++){
 			z_buffer[i][j] = INFINITY;
 		}
 	}
@@ -213,17 +226,21 @@ void clear_z_buffer(){
 
 void free_z_buffer(){
 	unsigned int i;
-	for(i = 0; i < (z_buffer_cols - 1)*8; i++){
+	if(!z_buffer){
+		return;
+	}
+	for(i = 0; i < z_buffer_cols; i++){
 		free(z_buffer[i]);
 	}
 	free(z_buffer);
+	z_buffer = NULL;
 }
 
 vec2 get_point_3D(CAM_screen *s, vec3 p){
 	vec2 output;
 
 	output.x = p.x*fov_constant/p.z + ((double) s->width)/2;
-	output.y = p.y*fov_constant/p.z + ((double) s->height)/2;
+	output.y = p.y*fov_constant*y_scale/p.z + ((double) s->height)/2;
 
 	return output;
 }
@@ -231,7 +248,7 @@ vec2 get_point_3D(CAM_screen *s, vec3 p){
 unsigned char pixel_handler(unsigned int x, unsigned int y, unsigned char color){
 	double z3d;
 
-	z3d = normal_constant*fov_constant/dot(normal, (vec3) {.x = x - ((double) screen->width)/2, .y = y - ((double) screen->height)/2, .z = fov_constant});
+	z3d = normal_constant*fov_constant/dot(normal, (vec3) {.x = x - ((double) screen->width)/2, .y = (y - ((double) screen->height)/2)/y_scale, .z = fov_constant});
 	if(z_buffer[x][y] >= z3d){
 		z_buffer[x][y] = z3d;
 		return 1;
@@ -566,7 +583,7 @@ void create_r_cube(){
 		free_r_cube();
 		free_z_buffer();
 		CAM_screen_free(screen);
-		endwin();
+		notcurses_stop(nc);
 		fprintf(stderr, "Error: not enough memory\n");
 		exit(1);
 	}
@@ -675,6 +692,9 @@ unsigned char open_menu(){
 	main_menu = create_menu("Options", menu_items, 5, 1, 2);
 
 	do_menu(&main_menu);
+	if(main_menu.cancelled){
+		main_menu.current_choice = 0;
+	}
 
 	switch(main_menu.current_choice){
 		case 0:
@@ -685,6 +705,9 @@ unsigned char open_menu(){
 			seed_entry = create_text_entry("Enter Seed", 1, 2);
 			do_text_entry(&seed_entry, input_buffer, 32);
 			free_text_entry(seed_entry);
+			if(seed_entry.cancelled){
+				return 0;
+			}
 			if(input_buffer[0]){
 				seed = get_seed_from_string(input_buffer);
 			} else {
@@ -692,6 +715,7 @@ unsigned char open_menu(){
 			}
 			srand(seed);
 			scramble_moves_left = 30;
+			log_line("scramble seed %u (%s)", seed, input_buffer[0] ? "typed" : "random");
 			break;
 		case 2:
 			free_menu(main_menu);
@@ -704,21 +728,25 @@ unsigned char open_menu(){
 			seed_entry = create_text_entry("Enter save name", 1, 2);
 			do_text_entry(&seed_entry, input_buffer, 32);
 			free_text_entry(seed_entry);
+			if(seed_entry.cancelled || !input_buffer[0]){
+				return 0;
+			}
 			fp = fopen(input_buffer, "wb");
 			if(!fp){
-				main_menu = create_menu("Error saving file", menu_items, 1, 1, 2);
+				main_menu = create_menu("Error saving file", &ok_item, 1, 1, 2);
 				do_menu(&main_menu);
 				free_menu(main_menu);
 				return 0;
 			}
 			if(write_rubiks_cube(fp)){
 				fclose(fp);
-				main_menu = create_menu("Error saving file", menu_items, 1, 1, 2);
+				main_menu = create_menu("Error saving file", &ok_item, 1, 1, 2);
 				do_menu(&main_menu);
 				free_menu(main_menu);
 				return 0;
 			}
 			fclose(fp);
+			log_line("saved %s", input_buffer);
 			return 0;
 		case 3:
 			free_menu(main_menu);
@@ -731,9 +759,12 @@ unsigned char open_menu(){
 			seed_entry = create_text_entry("Enter load name", 1, 2);
 			do_text_entry(&seed_entry, input_buffer, 32);
 			free_text_entry(seed_entry);
+			if(seed_entry.cancelled || !input_buffer[0]){
+				return 0;
+			}
 			fp = fopen(input_buffer, "rb");
 			if(!fp){
-				main_menu = create_menu("Error loading file", menu_items, 1, 1, 2);
+				main_menu = create_menu("Error loading file", &ok_item, 1, 1, 2);
 				do_menu(&main_menu);
 				free_menu(main_menu);
 				return 0;
@@ -742,12 +773,13 @@ unsigned char open_menu(){
 				fclose(fp);
 				free_r_cube();
 				create_r_cube();
-				main_menu = create_menu("Error loading file", menu_items, 1, 1, 2);
+				main_menu = create_menu("Error loading file", &ok_item, 1, 1, 2);
 				do_menu(&main_menu);
 				free_menu(main_menu);
 				return 0;
 			}
 			fclose(fp);
+			log_line("loaded %s", input_buffer);
 			return 0;
 		case 4:
 			free_menu(main_menu);
@@ -757,37 +789,364 @@ unsigned char open_menu(){
 	return 0;
 }
 
-void resize(int sig, siginfo_t *sinfo, void *v){
-	if(curses_old_action.sa_flags&SA_SIGINFO)
-		curses_old_action.sa_sigaction(sig, sinfo, v);
-	else
-		curses_old_action.sa_handler(sig);
-	endwin();
-	refresh();
-	CAM_screen_free(screen);
-	screen = CAM_screen_create(stdscr, COLS - 1, LINES);
-	init_pair(1, COLOR_WHITE, COLOR_BLACK);
-	init_pair(2, COLOR_BLACK, COLOR_CYAN);
-	CAM_init(3);
-	if(screen->width > screen->height){
-		fov_constant = screen->height*4/5;
+/*
+ * Drawing through notcurses (Asciiverse port).
+ *
+ * The cube is still rasterised by CAM into a screen of 8x13 pixels per
+ * terminal cell, with the same depth buffer as before. What changes is the
+ * last step: the classic view hands each cell to CAM's ASCII matcher as the
+ * original did, and the other views average those pixels down to what a
+ * notcurses blitter takes (half blocks, quadrants, sextants, octants or real
+ * pixels) in true colour.
+ */
+
+enum {
+	VIEW_CLASSIC,
+	VIEW_HALF,
+	VIEW_QUADRANT,
+	VIEW_SEXTANT,
+	VIEW_OCTANT,
+	VIEW_PIXEL,
+	VIEW_COUNT
+};
+
+static const char *view_names[VIEW_COUNT] = {"classic", "half", "quadrant", "sextant", "octant", "pixel"};
+static unsigned char view_available[VIEW_COUNT];
+static int view = -1;
+
+//What each of the eight colour numbers looks like. Curses had no orange or
+//white to give, so the original drew those faces magenta and cyan; they are
+//the real cube colours here. The background keeps the original's light grey.
+static const uint8_t palette[8][3] = {
+	[COLOR_BLACK] = {22, 22, 24},
+	[COLOR_RED] = {196, 30, 58},
+	[COLOR_GREEN] = {0, 158, 96},
+	[COLOR_YELLOW] = {255, 213, 0},
+	[COLOR_BLUE] = {0, 81, 186},
+	[COLOR_MAGENTA] = {255, 88, 0},
+	[COLOR_CYAN] = {244, 244, 244},
+	[COLOR_WHITE] = {211, 215, 207}
+};
+
+static unsigned int cell_px_y;
+static unsigned int cell_px_x;
+static unsigned char *pixel_index;
+static size_t pixel_index_size;
+static uint32_t *rgba;
+static size_t rgba_size;
+
+static FILE *log_fp;
+static struct timespec log_start;
+
+static void log_line(const char *format, ...){
+	struct timespec now;
+	long ms;
+	va_list args;
+
+	if(!log_fp){
+		return;
+	}
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	ms = (now.tv_sec - log_start.tv_sec)*1000 + (now.tv_nsec - log_start.tv_nsec)/1000000;
+	fprintf(log_fp, "%6ld.%03ld ", ms/1000, ms%1000);
+	va_start(args, format);
+	vfprintf(log_fp, format, args);
+	va_end(args);
+	fputc('\n', log_fp);
+	fflush(log_fp);
+}
+
+static void log_snapshot(void){
+	log_line("snapshot view %s size %ux%u orientation (%.3f %.3f %.3f %.3f) turn %s face %u dir %u frame %u scramble_left %u reorient_frame %u",
+		view_names[view], term_cols, term_rows,
+		current_orientation.real, current_orientation.i, current_orientation.j, current_orientation.k,
+		animation_frame < 10 ? "yes" : "no", animation_face, animation_direction, animation_frame,
+		scramble_moves_left, reorient_frame);
+}
+
+//Cells a blitter covers per terminal cell, in pixels across and down
+static void view_geometry(int v, unsigned int *across, unsigned int *down, ncblitter_e *blitter){
+	switch(v){
+		case VIEW_HALF:
+			*across = 1;
+			*down = 2;
+			*blitter = NCBLIT_2x1;
+			break;
+		case VIEW_QUADRANT:
+			*across = 2;
+			*down = 2;
+			*blitter = NCBLIT_2x2;
+			break;
+		case VIEW_SEXTANT:
+			*across = 2;
+			*down = 3;
+			*blitter = NCBLIT_3x2;
+			break;
+		case VIEW_OCTANT:
+			*across = 2;
+			*down = 4;
+			*blitter = NCBLIT_4x2;
+			break;
+		case VIEW_PIXEL:
+			*across = cell_px_x;
+			*down = cell_px_y;
+			*blitter = NCBLIT_PIXEL;
+			break;
+		default:
+			*across = 1;
+			*down = 1;
+			*blitter = NCBLIT_1x1;
+	}
+}
+
+static void create_cube_plane(void){
+	ncplane_options opts;
+
+	if(cube_plane){
+		ncplane_destroy(cube_plane);
+	}
+	memset(&opts, 0, sizeof(opts));
+	opts.rows = term_rows;
+	opts.cols = term_cols;
+	opts.name = "cube";
+	cube_plane = ncplane_create(notcurses_stdplane(nc), &opts);
+}
+
+//(Re)build everything that depends on the terminal's size: CAM's screen, the
+//depth buffer, the projection and the plane drawn into
+static void setup_screen(void){
+	unsigned int cdy = 0;
+	unsigned int cdx = 0;
+
+	notcurses_term_dim_yx(nc, &term_rows, &term_cols);
+	if(term_rows < 1){
+		term_rows = 1;
+	}
+	if(term_cols < 1){
+		term_cols = 1;
+	}
+	ncplane_pixel_geom(notcurses_stdplane(nc), NULL, NULL, &cdy, &cdx, NULL, NULL);
+	if(!cdy || !cdx || cdy*10 < cdx*15 || cdy*10 > cdx*28){
+		//The terminal did not say, or said something no font is (tmux
+		//gives a pane the whole window's pixels, so a split pane looks
+		//like square or very tall cells): cells are about twice as tall
+		//as wide
+		log_line("cell %ux%u px not believed, using 10x20", cdx, cdy);
+		cdy = 20;
+		cdx = 10;
+	}
+	cell_px_y = cdy;
+	cell_px_x = cdx;
+
+	free_z_buffer();
+	if(screen){
+		CAM_screen_free(screen);
+	}
+	screen = CAM_screen_create(NULL, term_cols, term_rows);
+	if(!screen){
+		notcurses_stop(nc);
+		fprintf(stderr, "Error: not enough memory\n");
+		exit(1);
+	}
+	//A pixel of CAM's screen is cdx/8 wide and cdy/13 tall
+	y_scale = (cdx/8.0)/(cdy/13.0);
+	if(screen->width > screen->height/y_scale){
+		fov_constant = screen->height/y_scale*4/5;
 	} else {
 		fov_constant = screen->width*4/5;
 	}
-	free_z_buffer();
-	create_z_buffer();
+	if(create_z_buffer()){
+		notcurses_stop(nc);
+		fprintf(stderr, "Error: not enough memory\n");
+		exit(1);
+	}
+	create_cube_plane();
+	log_line("screen %ux%u cells, cell %ux%u px, CAM %ux%u px, y_scale %.3f", term_cols, term_rows, cdx, cdy, screen->width, screen->height, y_scale);
 }
 
-void install_resize_handler(){
-	struct sigaction new_action;
-
-	new_action.sa_sigaction = resize;
-	sigemptyset(&new_action.sa_mask);
-	new_action.sa_flags = SA_SIGINFO;
-	new_action.sa_restorer = NULL;
-
-	sigaction(SIGWINCH, &new_action, &curses_old_action);
+static void put_cell(void *parent, unsigned int char_x, unsigned int char_y, char c, unsigned char foreground, unsigned char background){
+	(void) parent;
+	ncplane_set_fg_rgb8(cube_plane, palette[foreground][0], palette[foreground][1], palette[foreground][2]);
+	ncplane_set_bg_rgb8(cube_plane, palette[background][0], palette[background][1], palette[background][2]);
+	ncplane_putchar_yx(cube_plane, char_y, char_x, c);
 }
+
+static int grow(void **buffer, size_t *size, size_t needed){
+	void *bigger;
+
+	if(*size >= needed){
+		return 0;
+	}
+	bigger = realloc(*buffer, needed);
+	if(!bigger){
+		return 1;
+	}
+	*buffer = bigger;
+	*size = needed;
+
+	return 0;
+}
+
+//Average CAM's pixels down (or up, for real pixels) to the blitter's grid and
+//hand the picture to notcurses
+static int blit_view(void){
+	unsigned int across;
+	unsigned int down;
+	unsigned int out_w;
+	unsigned int out_h;
+	unsigned int x;
+	unsigned int y;
+	unsigned int ox;
+	unsigned int oy;
+	unsigned int x0;
+	unsigned int x1;
+	unsigned int y0;
+	unsigned int y1;
+	unsigned int r;
+	unsigned int g;
+	unsigned int b;
+	unsigned int n;
+	unsigned int w;
+	unsigned int h;
+	const uint8_t *col;
+	ncblitter_e blitter;
+	struct ncvisual *visual;
+	struct ncvisual_options vopts;
+
+	view_geometry(view, &across, &down, &blitter);
+	w = screen->width;
+	h = screen->height;
+	out_w = term_cols*across;
+	out_h = term_rows*down;
+	if(grow((void **) &pixel_index, &pixel_index_size, (size_t) w*h) || grow((void **) &rgba, &rgba_size, (size_t) out_w*out_h*4)){
+		return -1;
+	}
+	for(y = 0; y < h; y++){
+		for(x = 0; x < w; x++){
+			pixel_index[(size_t) y*w + x] = CAM_get_pix(screen, x, y);
+		}
+	}
+	for(oy = 0; oy < out_h; oy++){
+		y0 = (unsigned long) oy*h/out_h;
+		y1 = (unsigned long) (oy + 1)*h/out_h;
+		if(y1 <= y0){
+			y1 = y0 + 1;
+		}
+		for(ox = 0; ox < out_w; ox++){
+			x0 = (unsigned long) ox*w/out_w;
+			x1 = (unsigned long) (ox + 1)*w/out_w;
+			if(x1 <= x0){
+				x1 = x0 + 1;
+			}
+			r = g = b = n = 0;
+			for(y = y0; y < y1; y++){
+				for(x = x0; x < x1; x++){
+					col = palette[pixel_index[(size_t) y*w + x]];
+					r += col[0];
+					g += col[1];
+					b += col[2];
+					n++;
+				}
+			}
+			//RGBA in memory order, whatever the byte order of uint32_t
+			((uint8_t *) rgba)[((size_t) oy*out_w + ox)*4 + 0] = r/n;
+			((uint8_t *) rgba)[((size_t) oy*out_w + ox)*4 + 1] = g/n;
+			((uint8_t *) rgba)[((size_t) oy*out_w + ox)*4 + 2] = b/n;
+			((uint8_t *) rgba)[((size_t) oy*out_w + ox)*4 + 3] = 255;
+		}
+	}
+	visual = ncvisual_from_rgba(rgba, out_h, out_w*4, out_w);
+	if(!visual){
+		return -1;
+	}
+	memset(&vopts, 0, sizeof(vopts));
+	vopts.n = cube_plane;
+	vopts.scaling = NCSCALE_NONE;
+	vopts.blitter = blitter;
+	vopts.flags = NCVISUAL_OPTION_NODEGRADE;
+	if(!ncvisual_blit(nc, visual, &vopts)){
+		ncvisual_destroy(visual);
+		return -1;
+	}
+	ncvisual_destroy(visual);
+
+	return 0;
+}
+
+static void set_view(int v){
+	if(v == view){
+		return;
+	}
+	log_line("view %s -> %s", view >= 0 ? view_names[view] : "none", view_names[v]);
+	view = v;
+	create_cube_plane();
+}
+
+static void next_view(void){
+	int v = view;
+
+	do {
+		v = (v + 1)%VIEW_COUNT;
+	} while(!view_available[v]);
+	set_view(v);
+}
+
+static void draw_frame(void){
+	clear_z_buffer();
+	CAM_fill(screen, COLOR_WHITE);
+	render_cube();
+	if(view == VIEW_CLASSIC){
+		CAM_update(screen, put_cell);
+	} else if(blit_view()){
+		log_line("blit failed for %ux%u", term_cols, term_rows);
+		//This terminal turned the view down after all: fall back a step
+		log_line("view %s failed to draw", view_names[view]);
+		view_available[view] = 0;
+		next_view();
+		CAM_dirty_screen(screen);
+		if(view == VIEW_CLASSIC){
+			CAM_update(screen, put_cell);
+		} else {
+			blit_view();
+		}
+	}
+	if(notcurses_render(nc)){
+		log_line("render failed");
+	}
+}
+
+static int parse_view(const char *name){
+	int v;
+
+	for(v = 0; v < VIEW_COUNT; v++){
+		if(!strcmp(name, view_names[v])){
+			return v;
+		}
+	}
+
+	return -1;
+}
+
+static const char *help_text =
+	"jones-cube [--view NAME]\n"
+	"\n"
+	"Benjamin Jones' cube that runs in your terminal, in true colour.\n"
+	"\n"
+	"  Arrows        turn the whole cube (Left/Right about the vertical axis,\n"
+	"                Up/Down about the horizontal)\n"
+	"  z Z           roll the cube\n"
+	"  f b l r u d   turn a face counterclockwise (front, back, left, right,\n"
+	"                up, down, as the cube is facing you now)\n"
+	"  F B L R U D   turn it clockwise\n"
+	"  Space         line the cube up square to the view\n"
+	"  v             next view: classic (ASCII), half, quadrant, sextant,\n"
+	"                octant, pixel; only those this terminal can show\n"
+	"  m or Esc      menu: scramble (with an optional seed), save, load, exit\n"
+	"\n"
+	"  --view NAME   start in this view (classic, half, quadrant, sextant,\n"
+	"                octant or pixel)\n"
+	"\n"
+	"Logging: CUBE_LOG=1 jones-cube 2>cube.log\n";
 
 int main(int argc, char **argv){
 	orientation x_rotate;
@@ -795,90 +1154,142 @@ int main(int argc, char **argv){
 	orientation z_rotate;
 	struct timespec current_time;
 	struct timespec sleep_time;
+	struct timespec last_snapshot;
 	unsigned long int last_nanoseconds;
 	unsigned long int current_nanoseconds;
 	unsigned long int sleep_nanoseconds;
 	unsigned char do_update;
 	unsigned char quit = 0;
 	unsigned char first_frame = 1;
-	int key;
-	sigset_t ignore_winch;
+	uint32_t key;
+	ncinput ni;
+	notcurses_options opts;
+	int requested_view = -1;
+	int i;
+	int v;
+	const char *log_env;
 
-	sigemptyset(&ignore_winch);
-	sigaddset(&ignore_winch, SIGWINCH);
+	for(i = 1; i < argc; i++){
+		if(!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")){
+			fputs(help_text, stdout);
+			return 0;
+		} else if(!strcmp(argv[i], "--version") || !strcmp(argv[i], "-V")){
+			printf("jones-cube %s\n", VERSION);
+			return 0;
+		} else if(!strcmp(argv[i], "--view") && i + 1 < argc){
+			requested_view = parse_view(argv[++i]);
+			if(requested_view < 0){
+				fprintf(stderr, "--view takes classic, half, quadrant, sextant, octant or pixel\n");
+				return 2;
+			}
+		} else {
+			fprintf(stderr, "unknown option %s (see --help)\n", argv[i]);
+			return 2;
+		}
+	}
+
+	log_env = getenv("CUBE_LOG");
+	if(log_env && *log_env && strcmp(log_env, "0")){
+		log_fp = stderr;
+		clock_gettime(CLOCK_MONOTONIC, &log_start);
+	}
 
 	animation_frame = 10;
 	reorient_frame = ORIENT_FRAMES;
 	memset(&r_cube, 0, sizeof(rubiks_cube));
-	initscr();
-	cbreak();
-	curs_set(0);
-	nodelay(stdscr, 1);
-	keypad(stdscr, 1);
-	start_color();
-	init_pair(1, COLOR_WHITE, COLOR_BLACK);
-	init_pair(2, COLOR_BLACK, COLOR_CYAN);
-	if(CAM_init(3)){
-		endwin();
-		fprintf(stderr, "Error: terminal does not support colors\n");
+	CAM_init();
+
+	memset(&opts, 0, sizeof(opts));
+	opts.loglevel = NCLOGLEVEL_SILENT;
+	opts.flags = NCOPTION_SUPPRESS_BANNERS;
+	nc = notcurses_core_init(&opts, NULL);
+	if(!nc){
+		fprintf(stderr, "Error: could not start notcurses on this terminal\n");
 		return 1;
 	}
 
-	if(create_z_buffer()){
-		endwin();
-		fprintf(stderr, "Error: not enough memory\n");
-		return 1;
+	view_available[VIEW_CLASSIC] = 1;
+	view_available[VIEW_HALF] = notcurses_canhalfblock(nc);
+	view_available[VIEW_QUADRANT] = notcurses_canquadrant(nc);
+	view_available[VIEW_SEXTANT] = notcurses_cansextant(nc);
+	view_available[VIEW_OCTANT] = notcurses_canoctant(nc);
+	//tmux and screen claim sixel graphics whatever the terminal around them
+	//can show, so real pixels are only offered outside them
+	view_available[VIEW_PIXEL] = notcurses_canpixel(nc) && !getenv("TMUX") && !getenv("STY");
+	log_line("start version %s truecolor %d views classic 1 half %d quadrant %d sextant %d octant %d pixel %d",
+		VERSION, notcurses_cantruecolor(nc), view_available[VIEW_HALF], view_available[VIEW_QUADRANT],
+		view_available[VIEW_SEXTANT], view_available[VIEW_OCTANT], view_available[VIEW_PIXEL]);
+
+	if(requested_view >= 0 && view_available[requested_view]){
+		view = requested_view;
+	} else {
+		//The finest blitter made of characters; real pixels only when asked for
+		view = VIEW_CLASSIC;
+		for(v = VIEW_HALF; v <= VIEW_OCTANT; v++){
+			if(view_available[v]){
+				view = v;
+			}
+		}
 	}
+
+	setup_screen();
 	create_r_cube();
 
 	x_rotate = create_orientation((vec3) {.x = 1, .y = 0, .z = 0}, M_PI/16);
 	y_rotate = create_orientation((vec3) {.x = 0, .y = 1, .z = 0}, M_PI/16);
 	z_rotate = create_orientation((vec3) {.x = 0, .y = 0, .z = 1}, M_PI/16);
-	screen = CAM_screen_create(stdscr, COLS - 1, LINES);
-	if(screen->width > screen->height){
-		fov_constant = screen->height*4/5;
-	} else {
-		fov_constant = screen->width*4/5;
-	}
-
-	install_resize_handler();
 
 	clock_gettime(CLOCK_MONOTONIC, &current_time);
+	last_snapshot = current_time;
 	last_nanoseconds = current_time.tv_sec*1000000000 + current_time.tv_nsec;
-	sigprocmask(SIG_BLOCK, &ignore_winch, NULL);
 	while(!quit){
-		sigprocmask(SIG_UNBLOCK, &ignore_winch, NULL);
-		sigprocmask(SIG_BLOCK, &ignore_winch, NULL);
 		if(!first_frame){
 			do_update = 0;
 		} else {
 			do_update = 1;
 			first_frame = 0;
 		}
-		key = getch();
+		key = menu_get_key(&ni, 0);
+		if(key && key != (uint32_t) -1){
+			log_line("input id 0x%x utf8 \"%s\" type %d mods 0x%x at %d,%d", key, ni.utf8, ni.evtype, ni.modifiers, ni.x, ni.y);
+			//Shifted letters arrive as the letter plus a modifier under
+			//the kitty keyboard protocol
+			if(key < 128 && ni.utf8[0] && !ni.utf8[1]){
+				key = (unsigned char) ni.utf8[0];
+			}
+			if(key >= 'a' && key <= 'z' && ncinput_shift_p(&ni)){
+				key = key - 'a' + 'A';
+			}
+		}
 		switch(key){
-			case KEY_UP:
+			case NCKEY_RESIZE:
+				//Bring notcurses' idea of the screen up to date first
+				notcurses_refresh(nc, NULL, NULL);
+				setup_screen();
+				do_update = 1;
+				break;
+			case NCKEY_UP:
 				if(reorient_frame >= ORIENT_FRAMES){
 					rotate_cube(x_rotate);
 					current_orientation = multiply_quaternions(x_rotate, current_orientation);
 					do_update = 1;
 				}
 				break;
-			case KEY_DOWN:
+			case NCKEY_DOWN:
 				if(reorient_frame >= ORIENT_FRAMES){
 					rotate_cube(inverse_quaternion(x_rotate));
 					current_orientation = multiply_quaternions(inverse_quaternion(x_rotate), current_orientation);
 					do_update = 1;
 				}
 				break;
-			case KEY_LEFT:
+			case NCKEY_LEFT:
 				if(reorient_frame >= ORIENT_FRAMES){
 					rotate_cube(inverse_quaternion(y_rotate));
 					current_orientation = multiply_quaternions(inverse_quaternion(y_rotate), current_orientation);
 					do_update = 1;
 				}
 				break;
-			case KEY_RIGHT:
+			case NCKEY_RIGHT:
 				if(reorient_frame >= ORIENT_FRAMES){
 					rotate_cube(y_rotate);
 					current_orientation = multiply_quaternions(y_rotate, current_orientation);
@@ -897,12 +1308,19 @@ int main(int argc, char **argv){
 				break;
 			case ' ':
 				if(reorient_frame >= ORIENT_FRAMES){
+					log_line("reorient");
 					start_reorientation();
 				}
 				break;
+			case 'v':
+				next_view();
+				do_update = 1;
+				break;
 			case 'm':
+			case NCKEY_ESC:
+				log_line("menu open");
 				quit = open_menu();
-				werase(stdscr);
+				log_line("menu closed%s", quit ? ", exit" : "");
 				do_update = 1;
 				clock_gettime(CLOCK_MONOTONIC, &current_time);
 				last_nanoseconds = current_time.tv_sec*1000000000 + current_time.tv_nsec;
@@ -914,93 +1332,40 @@ int main(int argc, char **argv){
 				animation_face = (animation_face + rand()%5 + 1)%6;
 				animation_direction = rand()&1;
 				scramble_moves_left--;
+				log_line("scramble turn face %u dir %u, %u left", animation_face, animation_direction, scramble_moves_left);
 			}
-		} else {
-			switch(key){
-				case 'f':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = 0, .y = 0, .z = 1});
-						animation_frame = 0;
-						animation_direction = 0;
-					}
-					break;
-				case 'F':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = 0, .y = 0, .z = 1});
-						animation_frame = 0;
-						animation_direction = 1;
-					}
-					break;
-				case 'u':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = 0, .y = 1, .z = 0});
-						animation_frame = 0;
-						animation_direction = 0;
-					}
-					break;
-				case 'U':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = 0, .y = 1, .z = 0});
-						animation_frame = 0;
-						animation_direction = 1;
-					}
-					break;
-				case 'd':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = 0, .y = -1, .z = 0});
-						animation_frame = 0;
-						animation_direction = 0;
-					}
-					break;
-				case 'D':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = 0, .y = -1, .z = 0});
-						animation_frame = 0;
-						animation_direction = 1;
-					}
-					break;
-				case 'l':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = 1, .y = 0, .z = 0});
-						animation_frame = 0;
-						animation_direction = 0;
-					}
-					break;
-				case 'L':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = 1, .y = 0, .z = 0});
-						animation_frame = 0;
-						animation_direction = 1;
-					}
-					break;
-				case 'r':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = -1, .y = 0, .z = 0});
-						animation_frame = 0;
-						animation_direction = 0;
-					}
-					break;
-				case 'R':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = -1, .y = 0, .z = 0});
-						animation_frame = 0;
-						animation_direction = 1;
-					}
-					break;
-				case 'b':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = 0, .y = 0, .z = -1});
-						animation_frame = 0;
-						animation_direction = 0;
-					}
-					break;
-				case 'B':
-					if(animation_frame >= 10){
-						animation_face = get_face(current_orientation, (vec3) {.x = 0, .y = 0, .z = -1});
-						animation_frame = 0;
-						animation_direction = 1;
-					}
-					break;
+		} else if(key && key < 128 && strchr("fFuUdDlLrRbB", (int) key)){
+			if(animation_frame >= 10){
+				vec3 toward;
+
+				switch(key){
+					case 'f':
+					case 'F':
+						toward = (vec3) {.x = 0, .y = 0, .z = 1};
+						break;
+					case 'u':
+					case 'U':
+						toward = (vec3) {.x = 0, .y = 1, .z = 0};
+						break;
+					case 'd':
+					case 'D':
+						toward = (vec3) {.x = 0, .y = -1, .z = 0};
+						break;
+					case 'l':
+					case 'L':
+						toward = (vec3) {.x = 1, .y = 0, .z = 0};
+						break;
+					case 'r':
+					case 'R':
+						toward = (vec3) {.x = -1, .y = 0, .z = 0};
+						break;
+					default:
+						toward = (vec3) {.x = 0, .y = 0, .z = -1};
+				}
+				animation_face = get_face(current_orientation, toward);
+				animation_frame = 0;
+				animation_direction = key >= 'A' && key <= 'Z';
+				log_line("turn %c face %u dir %u", (char) key, animation_face, animation_direction);
 			}
 		}
 		if(animation_frame < 10 || reorient_frame < ORIENT_FRAMES){
@@ -1009,14 +1374,14 @@ int main(int argc, char **argv){
 		do_animation_frame(current_orientation);
 		do_reorient_frame();
 		if(do_update){
-			clear_z_buffer();
-			CAM_fill(screen, COLOR_WHITE);
-			render_cube();
-			CAM_update(screen);
-			refresh();
+			draw_frame();
 		}
 
 		clock_gettime(CLOCK_MONOTONIC, &current_time);
+		if((current_time.tv_sec - last_snapshot.tv_sec)*1000 + (current_time.tv_nsec - last_snapshot.tv_nsec)/1000000 >= 500){
+			last_snapshot = current_time;
+			log_snapshot();
+		}
 		current_nanoseconds = current_time.tv_sec*1000000000 + current_time.tv_nsec;
 		if(current_nanoseconds - last_nanoseconds < 50000000){
 			sleep_nanoseconds = 50000000 + last_nanoseconds - current_nanoseconds;
@@ -1027,11 +1392,13 @@ int main(int argc, char **argv){
 		last_nanoseconds += 50000000;
 	}
 
+	log_line("quit");
+	notcurses_stop(nc);
 	CAM_screen_free(screen);
-	endwin();
 	free_z_buffer();
 	free_r_cube();
+	free(pixel_index);
+	free(rgba);
 
 	return 0;
 }
-

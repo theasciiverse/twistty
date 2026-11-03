@@ -1,13 +1,11 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
-#include <curses.h>
 #include "CAM.h"
 
 //Monospace font information
 #include "font.h"
 
-static unsigned int CAM_color_start;
 static unsigned char CAM_do_pixel_handler;
 static unsigned char (*CAM_pixel_handler)(unsigned int x, unsigned int y, unsigned char COLOR);
 
@@ -64,26 +62,11 @@ static void next_bresenham_state(struct bresenham_state *state){
 	}
 }
 
-unsigned char CAM_init(unsigned int color_start){
+unsigned char CAM_init(void){
 	unsigned char i;
 	unsigned char j;
 	unsigned char k;
-	unsigned char current_color;
 	uint64_t current_line;
-
-	if(!has_colors()){
-		return 1;
-	}
-
-	current_color = color_start;
-	for(i = 0; i < 8; i++){
-		for(j = 0; j < 8; j++){
-			init_pair(current_color, i, j);
-			current_color++;
-		}
-	}
-
-	CAM_color_start = color_start;
 
 	for(i = 0; i < 95; i++){
 		for(j = 0; j < 13; j++){
@@ -101,7 +84,7 @@ unsigned char CAM_init(unsigned int color_start){
 	return 0;
 }
 
-CAM_screen *CAM_screen_create(WINDOW *parent, unsigned int char_width, unsigned int char_height){
+CAM_screen *CAM_screen_create(void *parent, unsigned int char_width, unsigned int char_height){
 	CAM_screen *output;
 
 	output = malloc(sizeof(CAM_screen));
@@ -633,21 +616,17 @@ void CAM_update_char(CAM_screen *s, unsigned int char_x, unsigned int char_y){
 	s->do_update[s->char_width*char_y + char_x] = 0;
 }
 
-void CAM_update(CAM_screen *s){
+void CAM_update(CAM_screen *s, void (*put_cell)(void *parent, unsigned int char_x, unsigned int char_y, char c, unsigned char foreground, unsigned char background)){
 	unsigned int char_x;
 	unsigned int char_y;
 
-	wmove(s->parent, 0, 0);
 	for(char_y = 0; char_y < s->char_height; char_y++){
 		for(char_x = 0; char_x < s->char_width; char_x++){
 			if(s->do_update[s->char_width*char_y + char_x]){
 				CAM_update_char(s, char_x, char_y);
 				s->do_update[s->char_width*char_y + char_x] = 0;
 			}
-			wattron(s->parent, COLOR_PAIR(s->foreground[s->char_width*char_y + char_x]*8 + s->background[s->char_width*char_y + char_x] + CAM_color_start));
-			wprintw(s->parent, "%c", s->current_characters[s->char_width*char_y + char_x]);
+			put_cell(s->parent, char_x, char_y, s->current_characters[s->char_width*char_y + char_x], s->foreground[s->char_width*char_y + char_x], s->background[s->char_width*char_y + char_x]);
 		}
-		wprintw(s->parent, "\n");
 	}
 }
-

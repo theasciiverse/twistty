@@ -1,5 +1,7 @@
 #ifndef MENU_INCLUDED
 #define MENU_INCLUDED
+#include <notcurses/notcurses.h>
+
 typedef struct menu menu;
 
 struct menu{
@@ -11,7 +13,8 @@ struct menu{
 	unsigned char color;
 	unsigned char select_color;
 	unsigned char selected;
-	WINDOW *win;
+	unsigned char cancelled;
+	struct ncplane *win;
 };
 
 typedef struct text_entry text_entry;
@@ -23,8 +26,15 @@ struct text_entry{
 	unsigned char color;
 	unsigned char select_color;
 	unsigned char done;
-	WINDOW *win;
+	unsigned char cancelled;
+	struct ncplane *win;
 };
+
+//The notcurses context the menus draw into, set by main
+extern struct notcurses *nc;
+
+//Reads the next key press, skipping key releases and repeats of mouse events
+uint32_t menu_get_key(ncinput *ni, unsigned char blocking);
 
 menu create_menu(char *title, char **items, unsigned int num_items, unsigned char color, unsigned char select_color);
 
@@ -42,8 +52,4 @@ void do_menu(menu *m);
 
 void do_text_entry(text_entry *t, char *buffer, unsigned int buffer_size);
 
-void iterate_menu(menu *m);
-
-void iterate_text_entry(text_entry *t, char *buffer, unsigned int buffer_size);
 #endif
-

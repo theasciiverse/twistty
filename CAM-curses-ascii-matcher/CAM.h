@@ -6,7 +6,7 @@
 typedef struct CAM_screen CAM_screen;
 
 struct CAM_screen{
-	WINDOW *parent;
+	void *parent;
 	unsigned int char_width;
 	unsigned int char_height;
 	unsigned int width;
@@ -18,9 +18,9 @@ struct CAM_screen{
 	uint64_t (*current_buffer)[13];
 };
 
-unsigned char CAM_init(unsigned int start_color);
+unsigned char CAM_init(void);
 
-CAM_screen *CAM_screen_create(WINDOW *parent, unsigned int char_width, unsigned int char_height);
+CAM_screen *CAM_screen_create(void *parent, unsigned int char_width, unsigned int char_height);
 
 void CAM_screen_free(CAM_screen *s);
 
@@ -54,5 +54,5 @@ void CAM_rect(CAM_screen *s, int x0, int y0, int x1,  int y1, unsigned char colo
 
 void CAM_update_char(CAM_screen *s, unsigned int char_x, unsigned int char_y);
 
-void CAM_update(CAM_screen *s);
+void CAM_update(CAM_screen *s, void (*put_cell)(void *parent, unsigned int char_x, unsigned int char_y, char c, unsigned char foreground, unsigned char background));
 #endif
