@@ -75,7 +75,21 @@ static_lib() {
   exit 1
 }
 
+# The licence texts of everything linked in, for the release archive
+lic="$deps/licenses"
+rm -rf "$lic" && mkdir -p "$lic"
+cp "$deps/notcurses/COPYRIGHT" "$lic/notcurses.txt"
+if [ -d "$deps/libunistring-$UNISTRING" ]; then
+  cp "$deps/libunistring-$UNISTRING/COPYING.LIB" "$lic/libunistring-LGPL-3.0.txt"
+  cp "$deps/libunistring-$UNISTRING/COPYING" "$lic/libunistring-GPL-3.0.txt"
+fi
+for pkg in libdeflate-dev:libdeflate libncurses-dev:ncurses; do
+  f="/usr/share/doc/${pkg%%:*}/copyright"
+  [ -f "$f" ] && cp "$f" "$lic/${pkg##*:}.txt"
+done
+
 make clean >/dev/null
 make NC_CFLAGS="-D_DEFAULT_SOURCE -D_XOPEN_SOURCE=600 -I$prefix/include" \
   NC_LIBS="$prefix/lib/libnotcurses-core.a $prefix/lib/libunistring.a $(static_lib libdeflate.a) $(static_lib libtinfo.a) -lpthread"
-echo "built $root/twistty"
+strip twistty
+echo "built twistty"

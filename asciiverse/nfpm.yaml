@@ -1,0 +1,39 @@
+# System packages (.deb, .rpm, Arch) for Twistty, built by nfpm from the
+# same Linux build as the av archive. The release workflow sets VERSION,
+# RELEASE (our packaging release) and ARCH (amd64 or arm64).
+#
+# One binary, notcurses and its libraries linked in; it needs only libc.
+# No .desktop file on purpose: av is the one place titles are started from,
+# so Asciiverse packages never add menu entries.
+name: twistty
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: ${RELEASE}
+section: games
+priority: optional
+maintainer: Asciiverse <packages@asciiverse.sh>
+vendor: Asciiverse
+homepage: https://github.com/theasciiverse/twistty
+license: MIT AND Apache-2.0 AND (LGPL-3.0-or-later OR GPL-2.0-or-later) AND X11-distribute-modifications-variant
+description: |
+  A 3D twisty cube in the terminal, in true colour.
+  Turn the faces, spin the cube, scramble it and solve it, drawn in half
+  blocks, sextants, real pixels or Benjamin Jones' own coloured ASCII.
+  Benjamin Jones' cube, packaged by Asciiverse.
+contents:
+  - src: stage/twistty
+    dst: /usr/bin/twistty
+    file_info: { mode: 0755 }
+  - src: LICENSE
+    dst: /usr/share/doc/twistty/copyright
+    file_info: { mode: 0644 }
+  - src: README.md
+    dst: /usr/share/doc/twistty/README.md
+    file_info: { mode: 0644 }
+  - src: PATCHES.md
+    dst: /usr/share/doc/twistty/PATCHES.md
+    file_info: { mode: 0644 }
+  - src: stage/licenses
+    dst: /usr/share/doc/twistty/licenses
+    type: tree
