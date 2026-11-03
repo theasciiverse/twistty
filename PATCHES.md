@@ -13,8 +13,7 @@ MIT). This repository is his, built up in the order Asciiverse uses:
    in one place.
 3. **Ours**, below, on the `asciiverse` branch.
 
-Working name `jones-cube` (binary and folder) until the catalog name is
-settled.
+In the catalog it is **Twistty** (binary `twistty`).
 
 ## Drawn through notcurses
 
@@ -64,7 +63,7 @@ settled.
   they offer "Ok", like the one for saving during a turn.
 - `--help`, `--version`.
 - Session logging (the Asciiverse convention):
-  `CUBE_LOG=1 jones-cube 2>cube.log` writes every input event, each turn,
+  `TWISTTY_LOG=1 twistty 2>twistty.log` writes every input event, each turn,
   scramble, view change, resize and menu result, and a snapshot of the
   cube's state every 500 ms.
 

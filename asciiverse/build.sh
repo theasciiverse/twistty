@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds ./jones-cube with notcurses linked in statically, so the binary
+# Builds ./twistty with notcurses linked in statically, so the binary
 # needs no notcurses installed.
 #
 # GNU libunistring and notcurses (core only, no multimedia) are built from
@@ -78,4 +78,4 @@ static_lib() {
 make clean >/dev/null
 make NC_CFLAGS="-D_DEFAULT_SOURCE -D_XOPEN_SOURCE=600 -I$prefix/include" \
   NC_LIBS="$prefix/lib/libnotcurses-core.a $prefix/lib/libunistring.a $(static_lib libdeflate.a) $(static_lib libtinfo.a) -lpthread"
-echo "built $root/jones-cube"
+echo "built $root/twistty"

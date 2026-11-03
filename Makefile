@@ -2,7 +2,7 @@ ifeq ($(PREFIX),)
 	PREFIX := /usr
 endif
 
-BIN := jones-cube
+BIN := twistty
 CFLAGS ?= -O3 -ffast-math
 NC_CFLAGS := $(shell pkg-config --cflags notcurses-core)
 NC_LIBS := $(shell pkg-config --libs notcurses-core)

@@ -1,4 +1,4 @@
-# jones-cube (working name)
+# Twistty
 
 Benjamin Jones' 3D cube that runs in your terminal (C, 2019 to 2020, MIT,
 github.com/been-jamming/rubiks_cube), ported from curses to notcurses for
@@ -6,15 +6,15 @@ the Asciiverse catalog: true colour, views from his own ASCII matching up
 to half blocks, sextants, octants and real pixels, a square cube on any
 font, resizing. Started 2026-11-03. What changed and why is in PATCHES.md.
 
-Our own 3x3 cube game (from orhun's Ratty example, Rust and Ratatui, a
-speedcubing game) is a separate title, not started yet.
+Our own 3x3 cube game, **Quarter Turn** (from orhun's Ratty example, Rust
+and Ratatui, a speedcubing game), is a separate title in `../quarter-turn/`.
 
 ## Name
 
-Working name `jones-cube` for the folder, binary and log variable. The
-catalog name is David's to pick; never "Rubik's Cube" (a registered
-trademark), the way Bastet is never called Tetris. The upstream repository
-keeps its name `rubiks_cube`.
+**Twistty** (David, 2026-11-03): "twist" plus "tty", like solitty and
+tty-rex; folder, binary `twistty`, log variable `TWISTTY_LOG`. Never
+"Rubik's Cube" or a sound-alike (a registered trademark, the way Bastet is
+never called Tetris). The upstream repository keeps its name `rubiks_cube`.
 
 ## Layout
 
@@ -32,10 +32,10 @@ Remotes: `upstream` (his cube), `cam` (his CAM). Branch `asciiverse`.
 ## Building and running
 
 ```bash
-sh asciiverse/build.sh            # static build, ./jones-cube needs only libc
+sh asciiverse/build.sh            # static build, ./twistty needs only libc
 make                              # quick build against an installed notcurses
-./jones-cube --view classic       # classic, half, quadrant, sextant, octant, pixel
-CUBE_LOG=1 ./jones-cube 2>cube.log
+./twistty --view classic       # classic, half, quadrant, sextant, octant, pixel
+TWISTTY_LOG=1 ./twistty 2>twistty.log
 ```
 
 The installed notcurses (3.0.17 here) hangs at start inside tmux 3.4 and
@@ -57,7 +57,6 @@ newer; only the patched static build runs there.
 
 ## Open
 
-- Catalog name (David).
 - Release workflow (glibc Linux in ubuntu:22.04 like cursed-platformer;
   macOS; Windows is a question for notcurses), with the licence texts of
   what is linked in (notcurses Apache-2.0, libunistring LGPL-3.0+ or
@@ -65,5 +64,5 @@ newer; only the patched static build runs there.
 - Preview cast and catalog manifest; `old`/`new` per the banner rule
   (2019, so neither).
 - Possible later: mouse (drag to turn the cube), a "solved" moment, the
-  timer. Keep it his program; our own cube game is the full speedcubing
+  timer. Keep it his program; Quarter Turn is the full speedcubing
   title.

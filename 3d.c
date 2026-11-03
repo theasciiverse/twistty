@@ -1128,9 +1128,9 @@ static int parse_view(const char *name){
 }
 
 static const char *help_text =
-	"jones-cube [--view NAME]\n"
+	"twistty [--view NAME]\n"
 	"\n"
-	"Benjamin Jones' cube that runs in your terminal, in true colour.\n"
+	"Twistty: Benjamin Jones' cube that runs in your terminal, in true colour.\n"
 	"\n"
 	"  Arrows        turn the whole cube (Left/Right about the vertical axis,\n"
 	"                Up/Down about the horizontal)\n"
@@ -1146,7 +1146,7 @@ static const char *help_text =
 	"  --view NAME   start in this view (classic, half, quadrant, sextant,\n"
 	"                octant or pixel)\n"
 	"\n"
-	"Logging: CUBE_LOG=1 jones-cube 2>cube.log\n";
+	"Logging: TWISTTY_LOG=1 twistty 2>twistty.log\n";
 
 int main(int argc, char **argv){
 	orientation x_rotate;
@@ -1174,7 +1174,7 @@ int main(int argc, char **argv){
 			fputs(help_text, stdout);
 			return 0;
 		} else if(!strcmp(argv[i], "--version") || !strcmp(argv[i], "-V")){
-			printf("jones-cube %s\n", VERSION);
+			printf("twistty %s\n", VERSION);
 			return 0;
 		} else if(!strcmp(argv[i], "--view") && i + 1 < argc){
 			requested_view = parse_view(argv[++i]);
@@ -1188,7 +1188,7 @@ int main(int argc, char **argv){
 		}
 	}
 
-	log_env = getenv("CUBE_LOG");
+	log_env = getenv("TWISTTY_LOG");
 	if(log_env && *log_env && strcmp(log_env, "0")){
 		log_fp = stderr;
 		clock_gettime(CLOCK_MONOTONIC, &log_start);
