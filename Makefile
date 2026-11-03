@@ -4,8 +4,8 @@ endif
 
 BIN := twistty
 CFLAGS ?= -O3 -ffast-math
-NC_CFLAGS := $(shell pkg-config --cflags notcurses-core)
-NC_LIBS := $(shell pkg-config --libs notcurses-core)
+NC_CFLAGS := $(shell pkg-config --cflags notcurses-core 2>/dev/null)
+NC_LIBS := $(shell pkg-config --libs notcurses-core 2>/dev/null)
 SRC := 3d.c CAM-curses-ascii-matcher/CAM.c menu.c
 
 $(BIN): $(SRC) 3d.h menu.h palette.h CAM-curses-ascii-matcher/CAM.h CAM-curses-ascii-matcher/font.h
