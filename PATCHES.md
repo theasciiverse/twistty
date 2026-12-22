@@ -83,3 +83,22 @@ since 3.4 tmux answers the device attributes query with three fields
 (`CSI ? 1 ; 2 ; 4 c`), which notcurses 3.0.17 does not recognise, so it
 waited forever and never started inside tmux (notcurses issue 2736; the
 change is Brian Duggan's).
+
+## macOS and Windows (v1.2-av.2)
+
+- `asciiverse/build-nc318.sh` (`build.sh` hands over to it there), the
+  recipe XaoS ships with: notcurses 3.0.18 (pinned commit) built without
+  CMake, its core sources compiled straight into `libnotcurses-core318.a`
+  with the two generated headers kept in `asciiverse/nc318/include` and
+  XaoS's three patches (`asciiverse/nc318/patches`: Ghostty's bottom row,
+  mouse events outside the window, tmux's replies). Linux keeps 3.0.17.
+- macOS Intel and ARM (both from macos-15-intel with `-arch`, macOS 11 and
+  newer): libunistring 1.3 built from source per architecture; ncurses,
+  iconv and zlib are the system's, and the build fails if the binary
+  links anything else.
+- Windows x64 and ARM64 (MSYS2 UCRT64 and CLANGARM64, clang): `twistty.exe`
+  linked statically with MSYS2's ncurses, libunistring, libiconv and zlib
+  (their licences in `licenses/`); only Windows' own DLLs.
+- `3d.c`: `mkdir` and the save folder on Windows: a bare save name goes to
+  `%APPDATA%\twistty`; a name with `/`, `\` or `:` is a path.
+

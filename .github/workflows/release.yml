@@ -12,6 +12,10 @@
 # Linux builds are glibc, made in ubuntu:22.04, with notcurses and GNU
 # libunistring built from source and linked statically
 # (asciiverse/build.sh); the binary needs only libc.
+# macOS (both architectures, on the Intel runner) and Windows (x64 and
+# ARM64, MSYS2 with clang, twistty-<target>.zip) take XaoS's recipe:
+# notcurses 3.0.18 compiled from its sources and linked in statically
+# (asciiverse/build-nc318.sh).
 
 name: release
 
@@ -73,8 +77,93 @@ jobs:
           name: ${{ matrix.target }}
           path: dist/*
 
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-apple-darwin, arch: x86_64 }
+          - { target: aarch64-apple-darwin, arch: arm64 }
+    # Intel runner for both: the arm64 ones were often not available, and
+    # -arch builds either architecture there
+    runs-on: macos-15-intel
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Build
+        run: |
+          CC_ARCH=${{ matrix.arch }} sh asciiverse/build.sh
+          file twistty
+
+      - name: Package for av
+        run: |
+          sh asciiverse/stage.sh
+          mkdir -p dist
+          tar -czf "dist/$ID-${{ matrix.target }}.tar.gz" -C stage .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-gnu, runner: windows-2025, msystem: UCRT64, pkg: mingw-w64-ucrt-x86_64 }
+          - { target: aarch64-pc-windows-gnu, runner: windows-11-arm, msystem: CLANGARM64, pkg: mingw-w64-clang-aarch64 }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # the files as they are in git: the notcurses patches want LF
+      - run: git config --global core.autocrlf false
+        shell: pwsh
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          # its cache step wants paccache, which windows-11-arm lacks
+          cache: false
+          install: >-
+            git zip file
+            ${{ matrix.pkg }}-clang ${{ matrix.pkg }}-zlib ${{ matrix.pkg }}-ncurses
+            ${{ matrix.pkg }}-libunistring ${{ matrix.pkg }}-libiconv
+
+      - name: Build
+        env:
+          CC: clang
+        run: |
+          sh asciiverse/build.sh
+          file twistty.exe
+          objdump -p twistty.exe | sed -n 's/^[[:space:]]*DLL Name: /  /p'
+
+      - name: Package for av
+        run: |
+          sh asciiverse/stage.sh
+          mkdir -p dist
+          (cd stage && zip -qr "../dist/$ID-${{ matrix.target }}.zip" .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+
+  # a target that fails to build is left out rather than holding back the
+  # others
   release:
-    needs: [linux]
+    needs: [linux, macos, windows]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4

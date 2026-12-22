@@ -7,6 +7,10 @@
 #include <time.h>
 #include <limits.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#define mkdir(path, mode) _mkdir(path)
+#endif
 #include <notcurses/notcurses.h>
 #include "palette.h"
 #include "CAM-curses-ascii-matcher/CAM.h"
@@ -685,23 +689,40 @@ static void make_dirs(char *path){
 	char *p;
 
 	for(p = path + 1; *p; p++){
-		if(*p == '/'){
+		if(*p == '/' || *p == '\\'){
+			char c = *p;
+
 			*p = '\0';
 			mkdir(path, 0755);
-			*p = '/';
+			*p = c;
 		}
 	}
 	mkdir(path, 0755);
 }
 
 //Where a save named in the menu goes: a bare name lands in
-//$XDG_DATA_HOME/twistty (~/.local/share/twistty), so saves do not end up in
-//whatever folder the game was started from; a name with a slash is a path
+//$XDG_DATA_HOME/twistty (~/.local/share/twistty; %APPDATA%\twistty on
+//Windows), so saves do not end up in whatever folder the game was started
+//from; a name with a slash (or on Windows a backslash or drive) is a path
 static void save_path(const char *name, char *out, size_t size){
 	const char *base = getenv("XDG_DATA_HOME");
 	const char *home = getenv("HOME");
 	char dir[4096];
 
+#ifdef _WIN32
+	const char *appdata = getenv("APPDATA");
+
+	if(strchr(name, '/') || strchr(name, '\\') || strchr(name, ':')){
+		snprintf(out, size, "%s", name);
+		return;
+	}
+	if(appdata && *appdata){
+		snprintf(dir, sizeof(dir), "%s\\twistty", appdata);
+		make_dirs(dir);
+		snprintf(out, size, "%s\\%s", dir, name);
+		return;
+	}
+#endif
 	if(strchr(name, '/')){
 		snprintf(out, size, "%s", name);
 		return;

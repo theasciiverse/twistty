@@ -63,9 +63,9 @@ newer; only the patched static build runs there.
   libunistring, libdeflate, ncurses), SHA256SUMS, .deb/.rpm/Arch by nfpm
   (`asciiverse/nfpm.yaml`). Built and checked locally in ubuntu:22.04
   2026-11-03: needs only libc, libm and libgcc_s, glibc 2.34 at most.
-- No macOS or Windows build yet: notcurses there needs ncurses 6 from
-  Homebrew (macOS) or MSYS2 (Windows), not tried, and no machine here to
-  play them on.
+- `v1.2-av.2` (2026-12-22) adds macOS Intel/ARM and Windows x64/ARM64
+  (`asciiverse/build-nc318.sh`, notcurses 3.0.18 without CMake as in XaoS;
+  see PATCHES.md). Not played by hand on either yet.
 - Preview `asciiverse/twistty.cast` by `asciiverse/record-preview.sh`
   (castrec, 31 s); still at 10 s, mid-scramble.
 - In `hub/catalog` (`twistty.toml`, `twistty.md`), local Linux build in the

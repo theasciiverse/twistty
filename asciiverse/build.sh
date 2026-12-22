@@ -11,7 +11,19 @@
 # Linux release builds are glibc: run inside ubuntu:22.04 to run on glibc
 # 2.35 and newer,
 #   docker run --rm -v "$PWD":/src -w /src ubuntu:22.04 sh asciiverse/build.sh
+#
+# macOS (CC_ARCH=arm64 or x86_64, on the runner) and Windows (an MSYS2
+# UCRT64 or CLANGARM64 shell) take XaoS's recipe instead (theasciiverse/
+# xaos-terminal): notcurses 3.0.18 at a pinned commit with XaoS's three
+# patches (asciiverse/nc318/patches/: tmux replies, Ghostty's bottom row,
+# the mouse outside the window), compiled from its sources with the
+# hand-written headers in asciiverse/nc318/include/ in place of its CMake;
+# libunistring from source on macOS, MSYS2's static libraries on Windows.
 set -eu
+case "$(uname)-${MSYSTEM:-}" in
+  Darwin-*|*-UCRT64|*-CLANGARM64|*-CLANG64|*-MINGW64)
+    exec sh "$(dirname "$0")/build-nc318.sh" ;;
+esac
 NOTCURSES=3.0.17
 UNISTRING=1.3
 UNISTRING_SHA256=8ea8ccf86c09dd801c8cac19878e804e54f707cf69884371130d20bde68386b7
